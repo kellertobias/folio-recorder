@@ -38,3 +38,7 @@ Run `bash test.sh "$cache"` for monitoring, editing, project history and WAV tes
 Run `LONG_TEST=1 bash test.sh "$cache"` for the additional [large-file test](LongTests.swift). Allow 9 GB of free space. It runs 30 minutes of generated audio through the recorder's writer and scanner, extends the file with a sparse region, appends across the RIFF limit, reopens and exports it. This test runs faster than real time and uses no microphone.
 
 To rebuild with the model and engine from an existing release, use `bash rebuild.sh "/Applications/Folio Recorder.app"`.
+
+## License
+
+Folio Recorder is available under the [MIT License](LICENSE). New builds include a copy in `Contents/Resources/Folio-Recorder-LICENSE.txt`. The bundled whisper.cpp engine and Whisper model retain their own MIT notices in `Contents/Resources/engine/`.
