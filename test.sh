@@ -8,6 +8,8 @@ clang -O3 -c Audio.c -o "$cache/test-audio.o"
 common=(-O -module-cache-path "$cache/modules" -import-objc-header Audio.h "$cache/test-audio.o" Session.swift Analysis.swift Capture.swift -framework AudioToolbox -framework AudioUnit -framework CoreAudio)
 swiftc "${common[@]}" ProjectTests.swift -o "$cache/test-project"
 "$cache/test-project"
+swiftc "${common[@]}" Resume.swift Studio.swift ResumeTests.swift -o "$cache/test-resume"
+"$cache/test-resume"
 if [ "${LONG_TEST:-0}" = 1 ]; then
   dir="$(mktemp -d "$cache/long.XXXXXX")"
   swiftc "${common[@]}" LongTests.swift -o "$cache/test-long"

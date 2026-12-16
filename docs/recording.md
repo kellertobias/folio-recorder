@@ -2,6 +2,14 @@
 
 **Record** starts a chapter. **Append** continues at the end of the current recording, wherever the playhead is. **Save** creates a portable project you can reopen in Folio.
 
+## Returning to a project
+
+Folio autosaves edits as you work and saves again when you close the window or quit. Closing while recording stops the take. If the project cannot be saved, Folio keeps the window open and shows the error.
+
+On the next launch, **Continue** restores the last project, playhead, timeline view, selected retake and playback mode. Recording and playback stay stopped. **New Project** opens an empty editor and leaves the previous recording in place. **Open Other** lets you choose another project. Opening a `.folio` file from Finder skips the prompt.
+
+On the first launch after upgrading from an older version, Folio offers the most recently saved project in its autosave folder. If there is no previous project, Folio starts with an empty editor.
+
 ## Microphone and headphones
 
 Choose the input channel that carries your mic. For the shortest software monitoring path, use the same interface for input and output. Start with wired headphones at low volume. If your interface already feeds your mic to your headphones, leave software monitoring off.

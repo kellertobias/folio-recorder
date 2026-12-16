@@ -330,6 +330,75 @@ struct RetakesPane: View {
     }.padding(15).frame(maxWidth: .infinity, maxHeight: .infinity).panel()
   }
 }
+struct Welcome: View {
+  @ObservedObject var s: Studio
+  let project: StartupProject
+  var body: some View {
+    VStack(alignment: .leading, spacing: 22) {
+      HStack(spacing: 10) {
+        Image(systemName: "book.pages.fill").font(.system(size: 25)).foregroundStyle(Color.sea)
+        Text("Folio").font(.system(size: 28, weight: .semibold, design: .serif))
+      }
+      VStack(alignment: .leading, spacing: 8) {
+        Text(project.available ? "Continue your last project?" : "Last project unavailable")
+          .font(.system(size: 23, weight: .semibold))
+        Text(
+          project.available
+            ? "Pick up where you left off or start a new recording."
+            : "Choose the project in its new location or start a new recording."
+        )
+        .font(.body).foregroundStyle(Color.soft)
+      }
+      HStack(spacing: 14) {
+        Image(systemName: project.available ? "waveform" : "externaldrive.badge.exclamationmark")
+          .font(.system(size: 22, weight: .medium)).foregroundStyle(
+            project.available ? Color.sea : Color.honey
+          )
+          .frame(width: 44, height: 44).background(
+            Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+        VStack(alignment: .leading, spacing: 5) {
+          Text(
+            project.point.title.isEmpty ? project.point.url.lastPathComponent : project.point.title
+          )
+          .font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+          if let date = project.modified {
+            Text("Saved " + date.formatted(date: .abbreviated, time: .shortened)).font(.caption)
+              .foregroundStyle(Color.soft)
+          } else {
+            Text(project.point.url.path).font(.caption).foregroundStyle(Color.soft).truncationMode(
+              .middle
+            ).lineLimit(1)
+          }
+        }
+        Spacer(minLength: 0)
+        if project.point.cursor > 0 {
+          Text(stamp(project.point.cursor, precise: false)).font(
+            .system(size: 13, design: .monospaced)
+          ).foregroundStyle(Color.sea)
+        }
+      }.padding(14).panel(.inset).help(project.point.url.path)
+      HStack(spacing: 10) {
+        Button("Open Other…") { s.open("Open") }.buttonStyle(.plain).foregroundStyle(Color.soft)
+        Spacer()
+        Button {
+          s.reset()
+        } label: {
+          Label("New Project", systemImage: "plus")
+        }.buttonStyle(Tile())
+        if project.available {
+          Button {
+            s.continueProject()
+          } label: {
+            Label("Continue", systemImage: "arrow.right")
+          }
+          .keyboardShortcut(.defaultAction).buttonStyle(Tile(tint: .sea))
+        }
+      }
+    }.padding(30).frame(width: 490).panel().shadow(color: .black.opacity(0.28), radius: 28, y: 14)
+      .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.base)
+  }
+}
+
 struct Desk: View {
   @ObservedObject var s: Studio
   var header: some View {
@@ -482,22 +551,28 @@ struct Desk: View {
     }.font(.caption).foregroundStyle(Color.soft).buttonStyle(.plain)
   }
   var body: some View {
-    HStack(spacing: 0) {
-      SettingsPane(s: s)
-      Divider()
-      VStack(spacing: 14) {
-        header
-        clock
-        Timeline(s: s)
-        transport
-        GeometryReader { geo in
-          HStack(spacing: 14) {
-            MarkersPane(s: s).frame(width: max(268, geo.size.width * 0.39))
-            RetakesPane(s: s)
-          }
-        }.frame(height: 238)
-        footer
-      }.padding(.horizontal, 22).padding(.vertical, 18)
+    Group {
+      if let choice = s.welcome {
+        Welcome(s: s, project: choice)
+      } else {
+        HStack(spacing: 0) {
+          SettingsPane(s: s)
+          Divider()
+          VStack(spacing: 14) {
+            header
+            clock
+            Timeline(s: s)
+            transport
+            GeometryReader { geo in
+              HStack(spacing: 14) {
+                MarkersPane(s: s).frame(width: max(268, geo.size.width * 0.39))
+                RetakesPane(s: s)
+              }
+            }.frame(height: 238)
+            footer
+          }.padding(.horizontal, 22).padding(.vertical, 18)
+        }
+      }
     }.background(Color.base).foregroundStyle(Color.white).tint(Color.sea).preferredColorScheme(
       .dark
     )

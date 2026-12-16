@@ -66,13 +66,19 @@ struct Timeline: View {
         Spacer()
         Text("⌥ drag to cut noise").foregroundStyle(Color.soft)
         Image(systemName: "magnifyingglass").foregroundStyle(Color.soft)
-        Picker("Range", selection: $s.zoom) {
+        Picker(
+          "Range",
+          selection: Binding(
+            get: { s.zoom },
+            set: { zoom in
+              s.zoom = zoom
+              s.offset = max(0, min(s.duration - s.width, s.cursor - s.width / 2))
+            })
+        ) {
           ForEach([2, 5, 15, 30, 60, 180, 600, 0], id: \.self) { n in
             Text(n == 0 ? "Fit" : n >= 60 ? "\(n/60) min" : "\(n) sec").tag(Double(n))
           }
-        }.labelsHidden().frame(width: 95).onChange(of: s.zoom) { _, _ in
-          s.offset = max(0, min(s.duration - s.width, s.cursor - s.width / 2))
-        }
+        }.labelsHidden().frame(width: 95)
       }.font(.system(size: 11, weight: .medium)).padding(.horizontal, 15).frame(height: 39)
       Divider()
       GeometryReader { geo in

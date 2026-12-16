@@ -31,7 +31,11 @@ final class Studio: ObservableObject {
   @Published var zoom = 30.0
   @Published var offset = 0.0
   @Published var selected: UUID?
-  @Published var draft = ""
+  @Published var draft = "" { didSet { if draft != oldValue { viewChanged = true } } }
+  @Published var welcome: StartupProject?
+  private var viewChanged = false
+  private let defaults: UserDefaults
+  private let recent: ProjectHistory
   @Published var clipHold = false
   var drag: Cut?, mode = 0
   @Published var rangeStart: Double?
@@ -50,20 +54,24 @@ final class Studio: ObservableObject {
   var width: Double { zoom == 0 ? max(1, duration * 1.03) : zoom }
   var listening: Bool { session.cuts.contains { $0.pending } }
   var selectedIndex: Int? { session.cuts.firstIndex { $0.id == selected } }
-  var root: URL {
-    FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appendingPathComponent(
-      "Folio Recordings")
-  }
-  init() {
+  let root: URL
+  init(defaults: UserDefaults = .standard, root: URL? = nil) {
+    let location =
+      root
+      ?? FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("Folio Recordings")
+    self.root = location
+    self.defaults = defaults
+    self.recent = ProjectHistory(defaults: defaults, root: location)
     refresh()
-    let defaults = UserDefaults.standard
     if let lang = defaults.string(forKey: "language") { session.language = lang }
     if defaults.integer(forKey: "bits") > 0 { session.bits = defaults.integer(forKey: "bits") }
     session.target = defaults.integer(forKey: "rate")
+    dirty = false
   }
   func refresh() {
     devices = Device.devices()
-    let def = UserDefaults.standard
+    let def = defaults
     let ins = devices.filter { $0.inputs > 0 }
     let outs = devices.filter { $0.outputs > 0 }
     input =
@@ -108,13 +116,14 @@ final class Studio: ObservableObject {
     } catch { issue = error.localizedDescription }
   }
   func saveProject(_ saveAs: Bool = false) {
-    guard !locked else { return }
+    guard !locked, welcome == nil else { return }
     NSApp.keyWindow?.makeFirstResponder(nil)
     stop()
     if !saveAs, session.named == true, let dir = directory {
       do {
         try session.save(dir)
         dirty = false
+        rememberView()
         notice = "Saved " + dir.lastPathComponent
       } catch { issue = error.localizedDescription }
       return
@@ -171,6 +180,10 @@ final class Studio: ObservableObject {
     stop()
     do {
       try ProjectTrash.move(dir)
+      recent.forget()
+      draft = ""
+      dirty = false
+      viewChanged = false
       epoch = UUID()
       matching = false
       directory = nil
@@ -253,23 +266,79 @@ final class Studio: ObservableObject {
       peaks[a..<(l * 128)].max() ?? 0, coarse[l..<r].max() ?? 0, peaks[(r * 128)..<high].max() ?? 0)
   }
   func prefs() {
-    let d = UserDefaults.standard
+    let d = defaults
     d.set(session.language, forKey: "language")
     d.set(session.bits, forKey: "bits")
     d.set(session.target, forKey: "rate")
     d.set(mic?.uid, forKey: "mic")
     d.set(phones?.uid, forKey: "phones")
   }
-  func save() {
+  func showWelcome() {
+    guard directory == nil, !locked else { return }
+    welcome = recent.startup()
+  }
+  func continueProject() {
+    guard let choice = welcome, choice.available else { return }
+    load(choice.point.url, false, resuming: choice.point)
+  }
+  private func rememberView() {
+    guard let dir = directory else { return }
+    recent.remember(
+      ResumePoint(
+        url: dir, title: session.title, cursor: cursor, zoom: zoom, offset: offset,
+        selected: selected, edited: edited, draft: draft))
+    viewChanged = false
+  }
+  private func restoreView(_ point: ResumePoint) {
+    cursor = min(duration, max(0, point.cursor))
+    zoom = [0, 2, 5, 15, 30, 60, 180, 600].contains(point.zoom) ? point.zoom : 0
+    offset = max(0, min(duration - width, point.offset))
+    if session.cuts.contains(where: { $0.id == point.selected }) { selected = point.selected }
+    edited = point.edited
+    draft = point.draft
+  }
+  @discardableResult
+  func save() -> Bool {
+    if welcome != nil && directory == nil { return true }
     prefs()
-    guard dirty, let dir = directory else { return }
     do {
-      try session.save(dir)
-      dirty = false
+      if directory == nil && (dirty || viewChanged) {
+        // A titled draft or a marker note is work, even before the first take.
+        if session.title != Session().title || !draft.isEmpty || session.silence != nil {
+          let dir = try newFolder(session.title)
+          try Master(dir.appendingPathComponent("Original.wav"), session.rate).finish()
+          directory = dir
+          dirty = true
+        } else {
+          dirty = false
+          viewChanged = false
+        }
+      }
+      guard let dir = directory else { return true }
+      if dirty {
+        guard
+          FileManager.default.fileExists(atPath: dir.appendingPathComponent("Original.wav").path)
+        else {
+          throw Problem(
+            "The project audio is unavailable. Reconnect its drive or restore the project folder.")
+        }
+        try session.save(dir)
+        dirty = false
+      }
+      rememberView()
+      return true
     } catch {
       dirty = true
-      issue = error.localizedDescription
+      issue = "Folio could not autosave this project. " + error.localizedDescription
+      return false
     }
+  }
+  func finishForClose() -> Bool {
+    guard busy.isEmpty else { return false }
+    let finishingRecording = recording
+    stop()
+    let saved = save()
+    return saved && !(finishingRecording && issue != nil)
   }
   func newFolder(_ title: String) throws -> URL {
     let safe = String(title.replacingOccurrences(of: "/", with: "-").prefix(80))
@@ -279,11 +348,12 @@ final class Studio: ObservableObject {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
   }
-  func reset() {
-    guard !locked else { return }
+  @discardableResult
+  func reset() -> Bool {
+    guard !locked else { return false }
     stop()
-    save()
-    if dirty && directory != nil { return }
+    guard save() else { return false }
+    welcome = nil
     epoch = UUID()
     matching = false
     directory = nil
@@ -301,12 +371,15 @@ final class Studio: ObservableObject {
     clipHold = false
     glitches = 0
     session = Session(bits: session.bits, target: session.target, language: session.language)
+    dirty = false
+    viewChanged = false
+    edited = true
+    return true
   }
   func open(_ kind: String) {
     guard !locked else { return }
     stop()
-    save()
-    if dirty && directory != nil { return }
+    guard save() else { return }
     let p = NSOpenPanel()
     p.canChooseDirectories = kind == "Open"
     p.canChooseFiles = true
@@ -320,11 +393,10 @@ final class Studio: ObservableObject {
     guard p.runModal() == .OK, let url = p.url else { return }
     load(url, kind != "Open")
   }
-  func load(_ url: URL, _ importing: Bool) {
+  func load(_ url: URL, _ importing: Bool, resuming: ResumePoint? = nil) {
     guard !locked else { return }
     stop()
-    save()
-    if dirty && directory != nil { return }
+    guard save() else { return }
     do {
       let dir =
         try importing
@@ -351,7 +423,7 @@ final class Studio: ObservableObject {
           self.busy = ""
           do {
             let data = try result.get()
-            self.reset()
+            guard self.reset() else { return }
             self.session = data.session
             self.frames = data.frames
             self.rebuildPeaks(data.peaks)
@@ -361,6 +433,9 @@ final class Studio: ObservableObject {
             }
             self.zoom = 0
             self.selected = self.session.cuts.first?.id
+            if let resuming { self.restoreView(resuming) }
+            // Reading an existing project does not itself edit its metadata.
+            self.dirty = importing
             self.save()
             self.analyze()
           } catch { self.issue = error.localizedDescription }
@@ -369,7 +444,7 @@ final class Studio: ObservableObject {
     } catch { issue = error.localizedDescription }
   }
   func arm(_ start: Bool) {
-    guard !locked else { return }
+    guard !locked, welcome == nil else { return }
     NSApp.keyWindow?.makeFirstResponder(nil)
     stopPlayer()
     if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
@@ -494,7 +569,11 @@ final class Studio: ObservableObject {
     }
     if ticks % 90 == 0 && recording && quiet.enabled { recalculate() }
     if ticks % 15 == 0 {
-      if dirty && issue == nil { save() }
+      if (dirty || viewChanged) && issue == nil {
+        save()
+      } else if ticks % 90 == 0 && directory != nil && !dirty {
+        rememberView()
+      }
       analyze()
     }
   }

@@ -29,7 +29,13 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
     studio = Studio()
-    if let url = pendingProject { studio.load(url, false) }
+    if let url = pendingProject {
+      studio.load(url, false)
+    } else {
+      #if !TEST_DESK
+        studio.showWelcome()
+      #endif
+    }
     NSApp.appearance = NSAppearance(named: .darkAqua)
     setupMenu()
     let content = NSHostingView(rootView: Desk(s: studio))
@@ -52,6 +58,7 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
       guard let self, self.window.isKeyWindow, !(self.window.firstResponder is NSTextView) else {
         return event
       }
+      if s.welcome != nil { return event }
       if event.modifierFlags.contains(.command),
         event.charactersIgnoringModifiers?.lowercased() == "z"
       {
@@ -169,6 +176,7 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     NSApp.mainMenu = menu
   }
   @objc func command(_ sender: NSMenuItem) {
+    if studio.welcome != nil && ![0, 1, 2].contains(sender.tag) { return }
     switch sender.tag {
     case 0: studio.reset()
     case 1: studio.open("Open")
@@ -185,19 +193,17 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     default: break
     }
   }
-  func windowShouldClose(_ sender: NSWindow) -> Bool {
-    if studio.recording || !studio.busy.isEmpty {
+  func prepareToClose() -> Bool {
+    if !studio.busy.isEmpty {
       NSSound.beep()
-      studio.notice = "Stop recording or wait for the current task before closing."
       return false
     }
-    return true
+    window.makeFirstResponder(nil)
+    return studio.finishForClose()
   }
+  func windowShouldClose(_ sender: NSWindow) -> Bool { prepareToClose() }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    if !studio.busy.isEmpty { return .terminateCancel }
-    studio.stop()
-    studio.save()
-    return .terminateNow
+    prepareToClose() ? .terminateNow : .terminateCancel
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
