@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cache="$(cd "$1" && pwd)"
+cd "$(dirname "$0")"
+clang -O2 MonitorTests.c -framework AudioToolbox -framework AudioUnit -framework CoreAudio -o "$cache/test-monitor"
+"$cache/test-monitor"
+clang -O3 -c Audio.c -o "$cache/test-audio.o"
+common=(-O -module-cache-path "$cache/modules" -import-objc-header Audio.h "$cache/test-audio.o" Session.swift Analysis.swift Capture.swift -framework AudioToolbox -framework AudioUnit -framework CoreAudio)
+swiftc "${common[@]}" ProjectTests.swift -o "$cache/test-project"
+"$cache/test-project"
+if [ "${LONG_TEST:-0}" = 1 ]; then
+  dir="$(mktemp -d "$cache/long.XXXXXX")"
+  swiftc "${common[@]}" LongTests.swift -o "$cache/test-long"
+  "$cache/test-long" "$dir"
+  ffprobe -v error -show_chapters -show_entries format=duration,size "$dir/RF64.wav"
+fi
+if [ ! -f "$cache/english.wav" ] || [ ! -f "$cache/german.wav" ]; then python3 fixtures.py "$cache"; fi
+swiftc -O -module-cache-path "$cache/modules" Session.swift Analysis.swift Tests.swift -o "$cache/test-audio"
+"$cache/test-audio" "$cache"
+python3 verify.py "$cache"

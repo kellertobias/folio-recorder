@@ -1,0 +1,10 @@
+.DS_Store
+*.wav
+*.aiff
+*.folio/
+*.app/
+*.bin
+*.zip
+*.o
+__pycache__/
+fixtures/

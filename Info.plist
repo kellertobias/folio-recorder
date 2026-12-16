@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Folio</string>
+<key>CFBundleDisplayName</key><string>Folio Recorder</string>
+<key>CFBundleName</key><string>Folio Recorder</string>
+<key>CFBundleIdentifier</key><string>local.folio.recorder</string>
+<key>CFBundleIconFile</key><string>Folio.icns</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>1.1</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Folio uses your selected microphone for local audiobook recording, level checks and optional headphone monitoring.</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Folio Project</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSTypeIsPackage</key><true/>
+<key>LSItemContentTypes</key><array><string>local.folio.project</string></array>
+</dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>local.folio.project</string>
+<key>UTTypeDescription</key><string>Folio Project</string>
+<key>UTTypeConformsTo</key><array><string>com.apple.package</string></array>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>folio</string></array></dict>
+</dict></array></dict></plist>
