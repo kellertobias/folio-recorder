@@ -64,10 +64,15 @@ func mergeClick(_ t: Double, _ cuts: inout [Cut]) {
     cuts.append(makeCut(t))
   }
 }
-struct Word {
+struct Word: Codable {
   var text: String
   var time: Double
-  var key: String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+  static func normalize(_ text: String) -> String {
+    text.lowercased().replacingOccurrences(of: "ß", with: "ss").filter {
+      $0.isLetter || $0.isNumber
+    }
+  }
+  var key: String { Self.normalize(text) }
 }
 struct Transcript: Decodable {
   struct Segment: Decodable {
@@ -154,7 +159,9 @@ struct Recognizer {
     }
     return best
   }
-  func propose(_ source: URL, _ session: Session, _ cut: Cut, _ duration: Double) throws -> Cut {
+  func propose(
+    _ source: URL, _ session: Session, _ cut: Cut, _ duration: Double, guide: Manuscript? = nil
+  ) throws -> Cut {
     var result = cut
     result.state = "Review"
     result.enabled = false
@@ -195,6 +202,7 @@ struct Recognizer {
     let after = try words(source, r, restart, stop, session.language)
     if candidate == nil { result.phrase = after.prefix(10).map { $0.text }.joined(separator: " ") }
     if after.count < 2 { return result }
+    let book = guide ?? session.manuscript.map(Manuscript.init)
     var edge = cut.click - 0.04
     var best = 0
     let preceding = sorted.filter { $0.last < cut.click }.reversed().prefix(4)
@@ -207,24 +215,82 @@ struct Recognizer {
         continue
       }
       let before = try words(source, r, beginning, edge, session.language)
-      if let m = Self.match(before, after), m.score > best {
-        best = m.score
-        result.noise = false
-        result.phrase = m.phrase
-        result.start = m.first.time
-        result.end = restart
-        result.state = "Review"
-        result.enabled = false
-        // Text locates the passage. The two performances determine the splice.
-        if let pair = try SpeechJoin.find(
-          file, rate: r, prefix: beginning..<edge,
-          anchor: m.first.time, repeatRange: restart..<stop,
-          firstWord: m.first.time - beginning < 0.09)
-        {
-          result.start = pair.0
-          result.end = pair.1
-          result.enabled = true
-          result.state = "Matched"
+      var decision = book?.decision(before, after) ?? .unknown
+      // Without a script, allow a changed opening at an isolated take
+      // boundary only when the entire following phrase agrees.
+      if book == nil, before.count >= 4, after.count >= before.count,
+        before[0].key != after[0].key,
+        before.indices.dropFirst().allSatisfy({ before[$0].key == after[$0].key })
+      {
+        decision = .replace(0, before.count - 1)
+      }
+      switch decision {
+      case .review:
+        // A conflicting manuscript must not fall through to a weaker match.
+        break
+      case .replace(let index, let hits):
+        let score = hits * 4 + 3
+        if score > best {
+          best = score
+          let anchor = before[index].time
+          result.noise = false
+          result.start = anchor
+          result.end = restart
+          result.enabled = false
+          result.state = "Review"
+          result.phrase = after.prefix(10).map { $0.text }.joined(separator: " ")
+          var pair: (Double, Double)?
+          if index == 0 || before[index].key != after[0].key {
+            // Different consonants cannot be acoustically aligned. Keep the
+            // entire restart and require quiet pre-roll on both readings.
+            let initial = previous == 0 ? 0 : previous + 0.065
+            let first = try SpeechJoin(file, r, beginning..<edge)
+            let second = try SpeechJoin(file, r, restart..<stop)
+            if second.db(restart + 0.009, 0.018) < -20 {
+              if index == 0, lower == initial,
+                beginning == 0 || first.db(beginning + 0.009, 0.018) < -20
+              {
+                pair = (beginning, restart)
+              } else if index > 0,
+                let gap = first.phraseBreak(near: anchor, after: before[index - 1].time)
+              {
+                pair = (gap, restart)
+              }
+            }
+          } else {
+            pair = try SpeechJoin.find(
+              file, rate: r, prefix: beginning..<edge, anchor: anchor,
+              repeatRange: restart..<stop, firstWord: false)
+          }
+          if let pair {
+            result.start = pair.0
+            result.end = pair.1
+            result.enabled = true
+            result.state = book == nil ? "Matched" : "Script"
+          }
+        }
+      case .unknown:
+        // With a manuscript attached, a failed alignment is a request for
+        // review. A chance shared suffix cannot overrule the text.
+        if book == nil, let m = Self.match(before, after), m.score > best {
+          best = m.score
+          result.noise = false
+          result.phrase = m.phrase
+          result.start = m.first.time
+          result.end = restart
+          result.state = "Review"
+          result.enabled = false
+          // Text locates the passage. The two performances determine the splice.
+          if let pair = try SpeechJoin.find(
+            file, rate: r, prefix: beginning..<edge,
+            anchor: m.first.time, repeatRange: restart..<stop,
+            firstWord: m.first.time - beginning < 0.09)
+          {
+            result.start = pair.0
+            result.end = pair.1
+            result.enabled = true
+            result.state = "Matched"
+          }
         }
       }
       if previous <= 0 || cut.click - previous > 25 || (best >= 20 && result.enabled) { break }
@@ -280,6 +346,20 @@ struct SpeechJoin {
       if score < (best?.1 ?? .infinity) { best = (p, score) }
     }
     return best
+  }
+  // A changed initial word needs a sustained gap. Reject an isolated
+  // low-energy point inside a consonant or two competing nearby pauses.
+  func phraseBreak(near t: Double, after previous: Double) -> Double? {
+    let a = max(start + 0.04, previous + 0.08, t - 0.32)
+    let b = min(end - 0.04, t + 0.12)
+    var gaps = [Double]()
+    var quiet = false
+    for p in stride(from: a, through: b, by: 0.005) {
+      let low = db(p, 0.075) < -26
+      if low && !quiet { gaps.append(p) }
+      quiet = low
+    }
+    return gaps.count == 1 ? gaps[0] : nil
   }
   func features(from t: Double) -> [[Float]] {
     let width = Int(rate * 0.025)

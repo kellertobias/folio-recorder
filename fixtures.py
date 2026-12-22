@@ -15,9 +15,19 @@ phrases = [
     "Hiring more engineers was",
     "Not so long ago, hiring more engineers was the obvious solution.",
     "Am frühen Morgen ging ich mit meinem Hund in den Wald.",
-    "Mit meinem Hund in den Wald. Die Luft war noch kühl."
+    "Mit meinem Hund in den Wald. Die Luft war noch kühl.",
+    "Silver birds flew over the quiet river.",
+    "Golden birds flew over the quiet river.",
+    "Am Morgen öffnete ich die rote Tür zum Garten.",
+    "Am Morgen öffnete ich die blaue Tür zum Garten.",
+    "The journey began. Silver birds flew over the quiet river.",
+    "Golden birds flew over the quiet river."
 ]
-for name, voice, parts in [('english', 'Samantha', [1, 2, 3, 4]), ('german', 'Anna', [5, 6])]:
+for name, voice, parts in [('english', 'Samantha', [1, 2, 3, 4]), ('german', 'Anna', [5, 6]),
+                           ('misread', 'Samantha', [7, 8]), ('falsch', 'Anna', [9, 10]),
+                           ('prefix', 'Samantha', [11, 12])]:
+    if len(sys.argv) > 2 and name not in sys.argv[2:]:
+        continue
     sound = array.array('h')
     for num in parts:
         aiff = base / f'{num}.aiff'

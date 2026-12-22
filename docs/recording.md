@@ -40,6 +40,19 @@ Shortcuts work outside text fields. Press Return to finish typing.
 | Shift + Command + S | Save as a new project |
 | Command + O | Open a project or a legacy session folder |
 
+## Reading with a manuscript
+
+1. Choose **English** or **Deutsch** under **Retake detection**. Select **Add manuscript**. Paste the chapter or open a plain text or RTF file, then click **Use manuscript**. Folio stores the text and recognized words in the project. Anyone you share the project with can read them. WAV exports include only the audio and markers.
+2. Select **Read** beneath the waveform for a larger view of the next lines. **Show edits** brings back the markers and retake list. The reader follows your last recognized position. It displays the words in groups and omits the original page layout.
+3. When you misread, click once or twice or press **E**. Pause briefly, then repeat the phrase from a natural break. Include several surrounding words. If the script says “Golden birds flew over the quiet river” and you say “Silver birds,” restart with “Golden birds flew over the quiet river.” The more words the readings share, the easier it is to identify the passage.
+4. Folio compares both readings to the same part of your manuscript. **Script** means it found a match and an acoustic join, and enabled the edit. A worse reading, repeated passage or uncertain boundary can leave the retake in **Review**. Listen to the join before export. A difference in the transcript alone never triggers a cut.
+
+**Heard** shows Whisper’s estimate of the original speech, including discarded words. **Script** highlights the corresponding manuscript word. Amber marks a possible difference or skipped word. Hover to see the timestamp and expected text. Click a heard word while stopped to seek to it. Switch to **Original** to hear discarded speech. At 15 seconds or closer, labels appear under the waveform where space permits. Zoom in for more detail.
+
+Recognition runs on this Mac in short sections, generally 5–12 seconds plus processing time during continuous recording. Stopping finishes the last section. Highlighting and timestamps are approximate. Names, similar sounds and short phrases can confuse the recognizer. Matching a changed opening works best with a short pause before the phrase.
+
+For an existing recording, add the manuscript and select **Recheck automatic retakes with this manuscript** to analyze previous suggestions. This preserves manually adjusted, bypassed and noise edits. **Edit manuscript** lets you update or remove the text. Removing it also clears the word display and cached transcript. Existing cuts stay in place.
+
 ## Retakes and noise
 
 Choose **English** or **Deutsch** before recording. With **Detect clicker** enabled, click once or twice after a mistake. Leave a short pause and repeat several words. Lower the click threshold if Folio misses quiet clicks. Raise it if ordinary speech triggers retakes.

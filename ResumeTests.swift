@@ -93,6 +93,22 @@ import Foundation
     defaults.removePersistentDomain(forName: suite)
     let migrated = launch()
     precondition(migrated.welcome?.available == true && migrated.welcome?.point.title == "Unsaved")
+    let script = Studio(defaults: defaults, root: root)
+    let line = "Die Tür war blau."
+    script.setManuscript(line)
+    precondition(script.directory != nil && script.finishForClose())
+    let scriptResume = launch()
+    scriptResume.continueProject()
+    waitForLoad(scriptResume)
+    precondition(scriptResume.session.manuscript == line && scriptResume.frames == 0)
+    scriptResume.session.cuts = [
+      Cut(click: 0, last: 0, start: 0, end: 0, state: "Bypassed"),
+      Cut(click: 0, last: 0, start: 0, end: 0, state: "Edited", enabled: true, manual: true),
+      Cut(click: 0, last: 0, start: 0, end: 0, state: "Noise", enabled: true, noise: true),
+    ]
+    scriptResume.setManuscript("Die Tür war rot.", recheck: true)
+    precondition(scriptResume.session.cuts.map { $0.state } == ["Bypassed", "Edited", "Noise"])
+    precondition(scriptResume.reset() && scriptResume.session.manuscript == nil)
     print(
       "Validated blank launch, autosaved draft, direct open, quit and resume, editor state, New Project, offline files, failed-save protection and legacy migration."
     )

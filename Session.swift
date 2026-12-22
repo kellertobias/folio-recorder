@@ -47,9 +47,14 @@ struct Session: Codable {
   var undone: [UndoTake]?
   var silence: Silence?
   var named: Bool?
+  var manuscript: String?
+  // Each recognition window is encoded once. Project copies carry the
+  // timestamps without repeatedly re-encoding every word on autosave.
+  var speech: [String: Data]?
   var gaps: [Range<Int>]?
   enum CodingKeys: String, CodingKey {
-    case title, rate, bits, target, language, marks, cuts, starts, undone, silence, named
+    case title, rate, bits, target, language, marks, cuts, starts, undone, silence, named,
+      manuscript, speech
   }
   func save(_ dir: URL) throws {
     let encoder = JSONEncoder()

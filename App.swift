@@ -28,7 +28,11 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     withExtendedLifetime(delegate) { app.run() }
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
-    studio = Studio()
+    #if TEST_DESK
+      studio = Studio(defaults: UserDefaults(suiteName: "folio.fixture." + UUID().uuidString)!)
+    #else
+      studio = Studio()
+    #endif
     if let url = pendingProject {
       studio.load(url, false)
     } else {
@@ -97,16 +101,39 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         s.rebuildPeaks(data.peaks)
         s.zoom = 0
         s.mark("Preface")
-        s.cursor = 6.67
-        s.mark("Hiring")
+        if let manuscript = ProcessInfo.processInfo.environment["FOLIO_SCRIPT"] {
+          s.session.title = "The journey · Chapter one"
+          s.cursor = 1.53
+          s.setManuscript(manuscript)
+        } else {
+          s.cursor = 6.67
+          s.mark("Hiring")
+        }
         s.selected = s.session.cuts.last?.id
         s.analyze()
+        var savedTimes: [Double]?
         func snapshot() {
-          if s.listening {
+          if s.listening || s.readingPending || !s.busy.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { snapshot() }
             return
           }
           s.save()
+          if s.session.manuscript != nil {
+            print(s.reading.map { ($0.word.text, $0.word.time, $0.differs) })
+            precondition(!s.reading.isEmpty && s.wordIssue == nil)
+            if let savedTimes {
+              precondition(s.reading.map { $0.word.time } == savedTimes && s.session.speech != nil)
+              print("Restored word times", savedTimes.count)
+            } else {
+              savedTimes = s.reading.map { $0.word.time }
+              s.load(
+                d, false,
+                resuming: ResumePoint(
+                  url: d, title: s.session.title, cursor: s.cursor, zoom: 0, selected: s.selected))
+              DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { snapshot() }
+              return
+            }
+          }
           let rect = content.bounds
           let rep = content.bitmapImageRepForCachingDisplay(in: rect)!
           content.cacheDisplay(in: rect, to: rep)

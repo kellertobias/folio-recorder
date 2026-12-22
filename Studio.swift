@@ -4,6 +4,23 @@ import UniformTypeIdentifiers
 
 final class Studio: ObservableObject {
   @Published var session = Session() { didSet { dirty = true } }
+  @Published var showReader = false
+  var scriptPosition: Int {
+    guard !reading.isEmpty else { return 0 }
+    let current = reading.indexAt(cursor)
+    return reading[max(0, current - 12)...current].reversed().first(where: { $0.position != nil })?
+      .position ?? 0
+  }
+  @Published var reading = [ReadingWord]()
+  @Published var guide: Manuscript?
+  @Published var wordIssue: String?
+  private var indexedTo = 0
+  private var indexing = false
+  private var speechID = UUID()
+  var readingPending: Bool {
+    session.manuscript != nil && wordIssue == nil
+      && (indexing || indexedTo < frames || guide == nil)
+  }
   @Published var devices = [Device]()
   @Published var input: UInt32 = 0
   @Published var output: UInt32 = 0
@@ -107,6 +124,7 @@ final class Studio: ObservableObject {
       try next.save(dir)
       session = next
       frames = n
+      resetReading()
       cursor = duration
       offset = max(0, duration - width)
       selected = session.cuts.last?.id
@@ -304,7 +322,9 @@ final class Studio: ObservableObject {
     do {
       if directory == nil && (dirty || viewChanged) {
         // A titled draft or a marker note is work, even before the first take.
-        if session.title != Session().title || !draft.isEmpty || session.silence != nil {
+        if session.title != Session().title || !draft.isEmpty || session.silence != nil
+          || session.manuscript != nil
+        {
           let dir = try newFolder(session.title)
           try Master(dir.appendingPathComponent("Original.wav"), session.rate).finish()
           directory = dir
@@ -370,6 +390,8 @@ final class Studio: ObservableObject {
     notice = ""
     clipHold = false
     glitches = 0
+    showReader = false
+    resetReading()
     session = Session(bits: session.bits, target: session.target, language: session.language)
     dirty = false
     viewChanged = false
@@ -404,6 +426,8 @@ final class Studio: ObservableObject {
         : (url.hasDirectoryPath || url.pathExtension == "folio"
           ? url : url.deletingLastPathComponent())
       var s = session
+      if frames > 0 || canRedo { s.manuscript = nil }
+      s.speech = nil
       s.starts = nil
       s.undone = nil
       s.named = nil
@@ -490,7 +514,11 @@ final class Studio: ObservableObject {
       }
       try c.begin(dir.appendingPathComponent("Original.wav"), append, threshold, frames)
       session.rate = c.rate
-      if canRedo { rebuildPeaks(Array(peaks.prefix(frames / Int(c.rate * 0.004)))) }
+      if canRedo {
+        session.speech = nil
+        resetReading()
+        rebuildPeaks(Array(peaks.prefix(frames / Int(c.rate * 0.004))))
+      }
       session.beginTake(frames)
       activity = ProcessInfo.processInfo.beginActivity(
         options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording narration")
@@ -618,25 +646,36 @@ final class Studio: ObservableObject {
     if !recording { c.end = min(c.end, duration) }
     session.cuts.append(c)
     session.cuts.sort { $0.click < $1.click }
+    if !recording && session.manuscript != nil { resetReading() }
     selected = c.id
     save()
     analyze()
   }
   func analyze() {
-    guard busy.isEmpty, !matching, let file = source,
+    guard busy.isEmpty, !matching else { return }
+    if session.manuscript != nil && guide == nil && wordIssue == nil {
+      indexSpeech()
+      return
+    }
+    guard let file = source,
       let i = session.cuts.firstIndex(where: {
         $0.state == "Listening" && (!recording || duration - $0.last > 8)
       })
-    else { return }
+    else {
+      indexSpeech()
+      return
+    }
     matching = true
     session.cuts[i].state = "Matching"
     let snapshot = session
     let cut = session.cuts[i]
     let length = duration
     let gen = epoch
+    let book = guide
     analyzer.async {
       let r = Result {
-        try Recognizer(resources: Bundle.main.resourceURL!).propose(file, snapshot, cut, length)
+        try Recognizer(resources: Bundle.main.resourceURL!).propose(
+          file, snapshot, cut, length, guide: book)
       }
       DispatchQueue.main.async {
         guard self.epoch == gen else { return }
@@ -734,6 +773,142 @@ final class Studio: ObservableObject {
           try result.get()
           self.notice = "Saved " + dest.lastPathComponent
         } catch { self.issue = error.localizedDescription }
+      }
+    }
+  }
+}
+
+extension Studio {
+  func setManuscript(_ text: String, recheck: Bool = false) {
+    guard !locked else { return }
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    epoch = UUID()
+    matching = false
+    session.manuscript = trimmed.isEmpty ? nil : trimmed
+    if trimmed.isEmpty {
+      session.speech = nil
+      showReader = false
+    }
+    for i in session.cuts.indices {
+      let c = session.cuts[i]
+      if c.pending || (recheck && !c.manual && c.state != "Bypassed" && c.noise != true) {
+        session.cuts[i].enabled = false
+        session.cuts[i].state = "Listening"
+      }
+    }
+    resetReading()
+    save()
+    analyze()
+  }
+
+  func resetReading() {
+    speechID = UUID()
+    guide = nil
+    wordIssue = nil
+    reading = []
+    indexedTo = 0
+    indexing = false
+  }
+
+  // Split at clicks and take boundaries. For continuous speech, prefer a
+  // pause after five seconds, with a hard upper bound on recognition work.
+  private func window() -> (end: Int, next: Int)? {
+    let rate = session.rate
+    let start = indexedTo
+    let limit = min(frames, start + Int(12 * rate))
+    var end = limit
+    var next = limit
+    for frame in session.starts ?? [] where frame > start && frame < end {
+      end = frame
+      next = frame
+    }
+    for cut in session.cuts where cut.noise != true {
+      let left = Int(max(0, cut.click - 0.04) * rate)
+      let right = min(frames, Int((cut.last + 0.065) * rate))
+      if right > start && left <= end {
+        end = max(start, left)
+        next = right
+      }
+    }
+    if end == frames && recording && end - start < Int(rate * 6) { return nil }
+    if end - start > Int(6 * rate) {
+      let step = Int(rate * 0.004)
+      let upper = min(peaks.count, end / step)
+      let lower = (start + Int(5 * rate)) / step
+      var quiet = 0
+      for i in lower..<max(lower, upper) {
+        quiet = peaks[i] < 0.008 ? quiet + 1 : 0
+        if quiet >= 30 {
+          let split = (i - 15) * step
+          return (split, split)
+        }
+      }
+      if end == frames && recording && end - start < Int(rate * 12) { return nil }
+    }
+    return (end, next)
+  }
+
+  private func indexSpeech() {
+    guard !indexing, wordIssue == nil, let text = session.manuscript else { return }
+    let id = speechID
+    guard let book = guide else {
+      indexing = true
+      analyzer.async {
+        let index = Manuscript(text)
+        DispatchQueue.main.async {
+          guard self.speechID == id else { return }
+          self.guide = index
+          self.indexing = false
+          self.analyze()
+        }
+      }
+      return
+    }
+    guard let file = source, indexedTo < frames, let part = window() else { return }
+    let rate = session.rate
+    let lang = session.language
+    let start = Double(indexedTo) / rate
+    let end = Double(part.end) / rate
+    if end - start < 0.33 {
+      indexedTo = part.next
+      return
+    }
+    let step = Int(rate * 0.004)
+    if peak(indexedTo / step, part.end / step) < 0.0001 {
+      indexedTo = part.next
+      return
+    }
+    let key = "\(lang)-\(indexedTo)-\(part.end)"
+    let cached = session.speech?[key]
+    let hint = reading.suffix(24).reversed().compactMap { $0.position }.first.map { $0 + 1 }
+    indexing = true
+    analyzer.async {
+      let result = Result { () -> ([ReadingWord], Data?) in
+        let decoder = PropertyListDecoder()
+        if let cached, let words = try? decoder.decode([Word].self, from: cached),
+          words.count < 256, words.allSatisfy({ (start...end).contains($0.time) })
+        {
+          return (book.reading(words, near: hint), nil)
+        }
+        let words = try Recognizer(resources: Bundle.main.resourceURL!).words(
+          file, rate, start, end, lang
+        )
+        .filter { (start...end).contains($0.time) }.sorted { $0.time < $1.time }
+        return (book.reading(words, near: hint), try PropertyListEncoder().encode(words))
+      }
+      DispatchQueue.main.async {
+        guard self.speechID == id else { return }
+        self.indexing = false
+        do {
+          let (words, data) = try result.get()
+          self.reading.append(contentsOf: words)
+          self.indexedTo = part.next
+          if let data {
+            if self.session.speech == nil { self.session.speech = [:] }
+            self.session.speech?[key] = data
+          }
+          self.analyze()
+        } catch { self.wordIssue = error.localizedDescription }
       }
     }
   }

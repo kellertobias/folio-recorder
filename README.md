@@ -12,6 +12,7 @@ The screenshot shows a synthetic English reading. A single click marks the first
 
 - Choose a mono input channel, hardware rate, buffer size and headphone device. Monitoring runs in Core Audio. The direct path uses one interface for both input and output.
 - Press **M** for a named marker or **E** to flag a retake. A physical clicker works through the mic. Whisper processes short passages locally in German or English.
+- Add a chapter manuscript as pasted text, TXT or RTF. Follow the reading beneath the waveform and compare misreads with the expected words. Folio aligns both takes to the text, then checks the audio for a join.
 - Compare **Original** and **Edited** playback. Audition each join, move either edge and bypass a correction. Uncertain matches stay in **Review**.
 - Press **N** after a cough, or Option-drag across a sound to cut it. **Trim silence** shortens pauses according to your duration and level settings.
 - Save a **.folio** project with the original audio, markers, edits and recording history. Append the next take or undo the last one.

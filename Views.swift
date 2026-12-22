@@ -100,11 +100,27 @@ struct SettingsPane: View {
         Divider()
         VStack(alignment: .leading, spacing: 10) {
           section("Retake detection", "scissors")
-          Picker("Language", selection: $s.session.language) {
+          Picker(
+            "Language",
+            selection: Binding(
+              get: { s.session.language },
+              set: { value in
+                s.session.language = value
+                s.resetReading()
+              })
+          ) {
             Text("English").tag("en")
             Text("Deutsch").tag("de")
             Text("Auto").tag("auto")
           }.labelsHidden().pickerStyle(.segmented).disabled(s.listening)
+          Button {
+            s.editManuscript()
+          } label: {
+            Label(
+              s.session.manuscript == nil ? "Add manuscript…" : "Edit manuscript…",
+              systemImage: s.session.manuscript == nil ? "doc.badge.plus" : "book.pages"
+            ).frame(maxWidth: .infinity)
+          }.buttonStyle(Tile()).disabled(s.locked)
           Toggle("Detect clicker", isOn: $s.detect)
           if s.detect {
             Picker("Threshold", selection: $s.threshold) {
@@ -558,15 +574,19 @@ struct Desk: View {
         HStack(spacing: 0) {
           SettingsPane(s: s)
           Divider()
-          VStack(spacing: 14) {
+          VStack(spacing: s.session.manuscript == nil ? 14 : 10) {
             header
             clock
             Timeline(s: s)
             transport
             GeometryReader { geo in
-              HStack(spacing: 14) {
-                MarkersPane(s: s).frame(width: max(268, geo.size.width * 0.39))
-                RetakesPane(s: s)
+              if s.showReader, let book = s.guide {
+                ScriptReader(s: s, book: book)
+              } else {
+                HStack(spacing: 14) {
+                  MarkersPane(s: s).frame(width: max(268, geo.size.width * 0.39))
+                  RetakesPane(s: s)
+                }
               }
             }.frame(height: 238)
             footer
@@ -593,5 +613,102 @@ struct Desk: View {
     } message: {
       Text(s.issue ?? "")
     }
+  }
+}
+
+extension Studio {
+  func editManuscript() {
+    guard !locked else { return }
+    stopPlayer()
+    let alert = NSAlert()
+    alert.messageText = "Chapter manuscript"
+    alert.informativeText =
+      "Paste the text you plan to read or open a text file. Folio compares it with your voice on this Mac and saves it in this project."
+    let scroll = NSTextView.scrollableTextView()
+    scroll.frame = NSRect(x: 0, y: 0, width: 530, height: 300)
+    let editor = scroll.documentView as! NSTextView
+    editor.isRichText = false
+    editor.isAutomaticTextReplacementEnabled = false
+    editor.isAutomaticSpellingCorrectionEnabled = false
+    editor.textContainerInset = NSSize(width: 8, height: 10)
+    editor.font = .systemFont(ofSize: 16)
+    editor.string = session.manuscript ?? ""
+    alert.accessoryView = scroll
+    alert.window.initialFirstResponder = editor
+    alert.addButton(withTitle: "Use manuscript")
+    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: "Open text file…")
+    if session.manuscript != nil {
+      alert.addButton(withTitle: "Remove").hasDestructiveAction = true
+    }
+    if session.cuts.contains(where: { !$0.manual && $0.state != "Bypassed" && $0.noise != true }) {
+      alert.showsSuppressionButton = true
+      alert.suppressionButton?.title = "Recheck automatic retakes with this manuscript"
+      alert.suppressionButton?.state = session.manuscript == nil ? .on : .off
+    }
+    while true {
+      let action = alert.runModal()
+      if action == .alertFirstButtonReturn {
+        guard editor.string.contains(where: { $0.isLetter || $0.isNumber }) else {
+          alert.informativeText = "Enter the words you plan to read."
+          continue
+        }
+        setManuscript(editor.string, recheck: alert.suppressionButton?.state == .on)
+      } else if action == .alertThirdButtonReturn {
+        let open = NSOpenPanel()
+        open.allowedContentTypes = [.plainText, .rtf]
+        if open.runModal() == .OK, let url = open.url {
+          do {
+            if url.pathExtension.lowercased() == "rtf" {
+              editor.string = try NSAttributedString(
+                url: url, options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+              ).string
+            } else {
+              var encoding = String.Encoding.utf8
+              editor.string = try String(contentsOf: url, usedEncoding: &encoding)
+            }
+            editor.scrollToBeginningOfDocument(nil)
+          } catch { NSAlert(error: error).runModal() }
+        }
+        continue
+      } else if action.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3 {
+        setManuscript("")
+      }
+      return
+    }
+  }
+}
+
+// Keep several lines ahead of the latest recognized word while recording.
+struct ScriptReader: View {
+  @ObservedObject var s: Studio
+  let book: Manuscript
+  let block = 24
+  var body: some View {
+    let current = s.scriptPosition
+    let row = current / block
+    return ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 9) {
+          ForEach(0..<((book.tokens.count + block - 1) / block), id: \.self) { i in
+            let a = i * block
+            let b = min(a + block, book.tokens.count)
+            if i == row, current < b {
+              let past = book.tokens[a..<current].joined(separator: " ")
+              let next = book.tokens[(current + 1)..<b].joined(separator: " ")
+              (Text(past.isEmpty ? "" : past + " ").foregroundColor(.soft)
+                + Text(book.tokens[current]).foregroundColor(.sea).bold()
+                + Text(" " + next)).id(i)
+            } else {
+              Text(book.tokens[a..<b].joined(separator: " ")).foregroundStyle(
+                i < row ? Color.soft : Color.white
+              ).id(i)
+            }
+          }
+        }.font(.system(size: 21, design: .serif)).lineSpacing(6)
+          .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+      }.onChange(of: row, initial: true) { _, r in proxy.scrollTo(r, anchor: .top) }
+    }.panel()
   }
 }
