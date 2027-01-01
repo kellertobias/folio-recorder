@@ -335,22 +335,12 @@ struct WordStrip: View {
             ForEach(first..<limit, id: \.self) { i in
               let item = words[i]
               let expected = item.position.flatMap { s.guide?.tokens[$0] }
-              let differs = item.differs || !item.missing.isEmpty
-              let active = i == current && s.cursor >= item.word.time
-              Button {
+              HeardWordButton(
+                item: item, expected: expected,
+                active: i == current && s.cursor >= item.word.time
+              ) {
                 s.seek(item.word.time)
-              } label: {
-                Text(item.word.text).fontWeight(active ? .bold : .medium)
-                  .foregroundStyle(active ? Color.base : differs ? Color.honey : Color.white)
-                  .padding(.horizontal, 2).padding(.vertical, 2)
-                  .background(
-                    active ? (differs ? Color.honey : Color.sea) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 4))
-              }.buttonStyle(.plain)
-                .help(
-                  stamp(item.word.time) + "   "
-                    + (item.missing.isEmpty ? "" : "Skipped “" + item.missing + "”   ")
-                    + (expected ?? "Unaligned"))
+              }
             }
           }.fixedSize().frame(maxWidth: .infinity, alignment: .leading).clipped()
         }
@@ -379,5 +369,28 @@ struct WordStrip: View {
         }.buttonStyle(.plain).fixedSize()
       }.frame(height: 20)
     }.font(.system(size: 14)).padding(.horizontal, 14).padding(.vertical, 7)
+  }
+}
+
+private struct HeardWordButton: View {
+  let item: ReadingWord
+  let expected: String?
+  let active: Bool
+  let seek: () -> Void
+
+  var body: some View {
+    let differs = item.differs || !item.missing.isEmpty
+    let tint: Color = differs ? .honey : .sea
+    let foreground: Color = active ? .base : (differs ? .honey : .white)
+    let background: Color = active ? tint : .clear
+    let skipped = item.missing.isEmpty ? "" : "Skipped “" + item.missing + "”   "
+    let hint = stamp(item.word.time) + "   " + skipped + (expected ?? "Unaligned")
+    return Button(action: seek) {
+      Text(item.word.text)
+        .fontWeight(active ? .bold : .medium)
+        .foregroundStyle(foreground)
+        .padding(.horizontal, 2).padding(.vertical, 2)
+        .background(background, in: RoundedRectangle(cornerRadius: 4))
+    }.buttonStyle(.plain).help(hint)
   }
 }
