@@ -5,6 +5,7 @@ app="$1/Contents"
 cache="$2"
 mkdir -p "$app/MacOS" "$app/Resources" "$cache/modules"
 cp Info.plist "$app/"
+cp LICENSE "$app/Resources/Folio-Recorder-LICENSE.txt"
 cp "$cache/ggml-base.bin" "$app/Resources/"
 cp -R "$cache/engine" "$app/Resources/"
 if [ -e "$cache/Folio.icns" ]; then cp "$cache/Folio.icns" "$app/Resources"; fi
