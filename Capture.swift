@@ -323,21 +323,33 @@ final class Preview {
             == noErr
         else { throw Problem("The playback output is unavailable.") }
       }
-      if #available(macOS 27, *) {
-        try engine.outputNode.withAudioUnit { unit in try select(unit) }
-      } else {
+      #if compiler(>=6.4)
+        if #available(macOS 27, *) {
+          try engine.outputNode.withAudioUnit { unit in try select(unit) }
+        } else {
+          try select(engine.outputNode.audioUnit)
+        }
+      #else
         try select(engine.outputNode.audioUnit)
+      #endif
+    }
+    #if compiler(>=6.4)
+      if #available(macOS 27, *) {
+        try engine.connectNode(node, to: engine.mainMixerNode, format: format)
+      } else {
+        engine.connect(node, to: engine.mainMixerNode, format: format)
       }
-    }
-    if #available(macOS 27, *) {
-      try engine.connectNode(node, to: engine.mainMixerNode, format: format)
-    } else {
+    #else
       engine.connect(node, to: engine.mainMixerNode, format: format)
-    }
+    #endif
     engine.prepare()
     try engine.start()
     try fill(0)
-    if #available(macOS 27, *) { try node.playAudio(at: nil) } else { node.play() }
+    #if compiler(>=6.4)
+      if #available(macOS 27, *) { try node.playAudio(at: nil) } else { node.play() }
+    #else
+      node.play()
+    #endif
   }
   func fill(_ played: Int) throws {
     while !ended && queued - played < Int(reader.rate * 1.25) {

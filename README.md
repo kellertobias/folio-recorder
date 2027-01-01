@@ -26,7 +26,7 @@ The ZIP includes [whisper.cpp](https://github.com/ggml-org/whisper.cpp/tree/v1.9
 
 ## Build and test
 
-The build uses Apple's command line tools with the macOS 27 SDK, CMake and Python 3. From a checkout on Apple silicon, run the following commands. The build script downloads the engine source and model, checks their SHA-256 digests and creates the app in the temporary directory.
+The build uses Apple's command line tools with the macOS 26 or 27 SDK, CMake and Python 3. From a checkout on Apple silicon, run the following commands. The build script downloads the engine source and model, checks their SHA-256 digests and creates the app in the temporary directory.
 
 ```sh
 cache="$(mktemp -d /private/tmp/folio.XXXXXX)"

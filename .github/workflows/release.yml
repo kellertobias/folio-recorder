@@ -23,12 +23,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build offline recorder and run tests
+      - name: Build offline recorder
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
           command -v ffmpeg || brew install ffmpeg
           bash prepare.sh "$RUNNER_TEMP/folio"
+      - name: Run audio and project tests
+        run: |
           bash test.sh "$RUNNER_TEMP/folio"
       - name: Package and verify signed app
         id: package
